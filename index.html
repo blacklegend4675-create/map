@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>خريطة العالم 3D</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;font-family:system-ui,sans-serif;background:#0b1220;overflow:hidden}
+#map{position:absolute;inset:0}
+.top{position:absolute;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 0;z-index:5;display:flex;gap:6px}
+.top input{flex:1;border:0;border-radius:14px;padding:12px 14px;font-size:16px;background:#fff;box-shadow:0 2px 10px #0006;min-width:0}
+.btn{border:0;border-radius:14px;background:#fff;padding:0 12px;font-size:15px;box-shadow:0 2px 10px #0006;font-weight:700}
+.btn.on{background:#1a73e8;color:#fff}
+.tools{position:absolute;top:calc(env(safe-area-inset-top,0px) + 62px);left:10px;z-index:5;display:flex;flex-direction:column;gap:6px}
+.tools .btn{padding:10px 12px}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#101a2ccc;backdrop-filter:blur(10px);border-radius:18px 18px 0 0;max-height:46vh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px);transition:transform .25s}
+.sheet.closed{transform:translateY(calc(100% - 44px))}
+.grab{height:44px;display:flex;align-items:center;justify-content:center;color:#cfe;font-weight:700;flex:none}
+.tabs{display:flex;gap:6px;padding:0 10px 8px;overflow-x:auto;flex:none}
+.tab{flex:none;border:0;border-radius:20px;padding:8px 14px;background:#ffffff22;color:#fff;font-size:14px}
+.tab.on{background:#1a73e8}
+.chips{overflow-y:auto;padding:0 10px 12px;display:flex;flex-wrap:wrap;gap:7px}
+.chip{border:0;border-radius:18px;padding:8px 12px;background:#fff;color:#111;font-size:14px}
+#msg{position:absolute;top:calc(env(safe-area-inset-top,0px) + 62px);right:10px;z-index:5;background:#000a;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;display:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="top">
+  <input id="q" placeholder="ابحث عن أي مكان: حي، شارع، مدينة..." enterkeyhint="search">
+  <button class="btn" id="go">بحث</button>
+</div>
+<div class="tools">
+  <button class="btn on" id="b3d">3D</button>
+  <button class="btn" id="bglobe">كرة</button>
+  <button class="btn" id="bter">تضاريس</button>
+  <button class="btn" id="blang">عربي</button>
+  <button class="btn" id="bnorth">N</button>
+</div>
+<div id="msg"></div>
+<div class="sheet" id="sheet">
+  <div class="grab" id="grab">الأماكن ▾</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="chips" id="chips"></div>
+</div>
+<script src="maplibre-gl.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+// ---------- بيانات ----------
+const LM=[ // معالم الجزائر [اسم, lat, lng, zoom]
+["مقام الشهيد",36.7456,3.0700,16.5],["القصبة",36.7850,3.0600,16.5],["البريد المركزي",36.7745,3.0600,17],
+["نوتردام أفريقيا",36.7983,3.0397,17],["حديقة التجارب",36.7461,3.0786,16],["جامع الجزائر",36.7633,3.1550,16.5],
+["مطار هواري بومدين",36.691,3.2154,14.5],["ميناء الجزائر",36.7692,3.0680,15.5],["ملعب 5 جويلية",36.7435,3.0905,16],
+["قسنطينة",36.365,6.6147,15],["وهران",35.6969,-0.6331,14.5],["عنابة",36.9,7.7667,14.5],["تلمسان",34.8783,-1.315,14.5],
+["سطيف",36.19,5.41,14.5],["باتنة",35.555,6.174,14.5],["بجاية",36.7509,5.0567,14.5],["تيزي وزو",36.7169,4.0497,14.5],
+["غرداية",32.49,3.67,14],["ورقلة",31.95,5.33,14],["تمنراست",22.785,5.5228,13.5],["بسكرة",34.85,5.73,14.5],
+["تيبازة (آثار)",36.5925,2.4425,15.5],["تيمقاد",35.4842,6.4686,15.5],["جميلة",36.32,5.7367,15.5],["جيجل",36.82,5.76,14.5]];
+const COM=["Alger-Centre","Sidi M'Hamed","El Madania","Belouizdad","Bab El Oued","Bologhine","Casbah","Oued Koriche","Bir Mourad Raïs","El Biar","Bouzareah","Birkhadem","El Harrach","Baraki","Oued Smar","Bab Ezzouar","Dar El Beïda","Hussein Dey","Kouba","Bachdjerrah","Mohammadia","Bordj El Kiffan","Bordj El Bahri","Aïn Taya","Rouiba","Réghaïa","Zéralda","Staoueli","Chéraga","Draria","Ouled Fayet","Dély Ibrahim","Hydra","El Mouradia","Saoula","Ben Aknoun","Les Eucalyptus","Sidi Moussa","Baba Hassen","Douera","Rahmania","Souidania","Aïn Benian","Hammamet","Raïs Hamidou","Djasr Kasentina","El Magharia","Beni Messous","Birtouta","Tessala El Merdja","Mahelma","Heuraoua","Ouled Chebel","El Achour","Khraicia","Oued Koriche","Gué de Constantine","Bourouba","Ain Naadja","Les Sablettes","Telemly","Didouche Mourad","Kouba - Garidi","Bains Romains","Bordj El Kiffan Plage"];
+const AR=[["الجزائر",36.753,3.058],["الرباط",34.02,-6.84],["تونس",36.806,10.181],["طرابلس",32.887,13.191],["القاهرة",30.044,31.236],["الخرطوم",15.5,32.56],["نواكشوط",18.079,-15.978],["الرياض",24.713,46.675],["مكة المكرمة",21.389,39.858],["المدينة المنورة",24.467,39.611],["دبي",25.2,55.27],["أبوظبي",24.453,54.377],["الدوحة",25.285,51.531],["الكويت",29.376,47.977],["المنامة",26.228,50.586],["مسقط",23.588,58.382],["صنعاء",15.369,44.191],["بغداد",33.315,44.366],["دمشق",33.513,36.292],["بيروت",33.894,35.502],["عمّان",31.95,35.93],["القدس",31.778,35.235],["مقديشو",2.047,45.318],["جيبوتي",11.588,43.145],["موروني",-11.702,43.256],["الدار البيضاء",33.573,-7.589],["الإسكندرية",31.2,29.919],["جدة",21.543,39.173],["حلب",36.202,37.134],["البصرة",30.508,47.78]];
+const WO=[["باريس",48.857,2.352],["لندن",51.507,-0.128],["نيويورك",40.758,-73.985],["واشنطن",38.897,-77.036],["إسطنبول",41.008,28.978],["أنقرة",39.933,32.86],["طهران",35.689,51.389],["موسكو",55.751,37.618],["برلين",52.52,13.405],["روما",41.902,12.496],["مدريد",40.417,-3.704],["طوكيو",35.676,139.65],["بكين",39.904,116.407],["سيول",37.566,126.978],["دلهي",28.614,77.209],["كراتشي",24.861,67.001],["بانكوك",13.756,100.502],["سنغافورة",1.352,103.82],["كوالالمبور",3.139,101.687],["جاكرتا",-6.2,106.845],["سيدني",-33.857,151.215],["تورونتو",43.653,-79.383],["مكسيكو",19.433,-99.133],["ريو",-22.907,-43.173],["بوينس آيرس",-34.604,-58.382],["لاغوس",6.524,3.379],["نيروبي",-1.286,36.817],["أديس أبابا",9.03,38.74],["جوهانسبرغ",-26.204,28.047],["كيب تاون",-33.925,18.424],["داكار",14.716,-17.467]];
+const TABS={
+ "معالم الجزائر":LM.map(x=>({n:x[0],c:[x[2],x[1]],z:x[3]})),
+ "بلديات الجزائر العاصمة":COM.map(n=>({n,q:n+", Alger, Algérie"})),
+ "العالم العربي":AR.map(x=>({n:x[0],c:[x[2],x[1]],z:12.5})),
+ "العالم":WO.map(x=>({n:x[0],c:[x[2],x[1]],z:12.5}))
+};
+// ---------- الخريطة ----------
+const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',center:[3.058,36.753],zoom:14.2,pitch:62,bearing:-20,maxPitch:85,attributionControl:{compact:true}});
+let lang='ar',globe=false,terr=false,b3=true;
+function setLang(){
+  const st=map.getStyle(); if(!st) return;
+  st.layers.forEach(l=>{
+    if(l.type!=='symbol'||!l.layout||!l.layout['text-field']) return;
+    const tf = lang==='ar' ? ['coalesce',['get','name:ar'],['get','name']] : lang==='la' ? ['coalesce',['get','name:latin'],['get','name']] : ['get','name'];
+    try{map.setLayoutProperty(l.id,'text-field',tf)}catch(e){}
+  });
+}
+map.on('style.load',()=>{
+  map.addSource('dem',{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:14});
+  setLang();
+});
+map.addControl(new maplibregl.ScaleControl({maxWidth:90}),'bottom-left');
+function msg(t){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.display='none',2500)}
+function fly(c,z){map.flyTo({center:c,zoom:z,pitch:b3?62:0,bearing:-20,speed:1.4,essential:true})}
+async function search(text,zoom){
+  if(!text.trim())return; msg('جارٍ البحث...');
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=ar&q='+encodeURIComponent(text));
+    const j=await r.json();
+    if(!j.length){msg('لم أجد المكان');return}
+    const p=j[0],bb=p.boundingbox.map(Number);
+    const small=(bb[1]-bb[0])<0.02;
+    if(small||zoom) fly([+p.lon,+p.lat],zoom||17);
+    else map.fitBounds([[bb[2],bb[0]],[bb[3],bb[1]]],{pitch:b3?60:0,padding:40,maxZoom:16});
+    msg(p.display_name.split(',').slice(0,2).join('،'));
+  }catch(e){msg('تحتاج إنترنت للبحث')}
+}
+$('go').onclick=()=>search($('q').value);
+$('q').onkeydown=e=>{if(e.key==='Enter')search($('q').value)};
+$('b3d').onclick=()=>{b3=!b3;$('b3d').classList.toggle('on',b3);map.easeTo({pitch:b3?62:0,duration:700});
+  if(map.getLayer('building-3d'))map.setLayoutProperty('building-3d','visibility',b3?'visible':'none')};
+$('bglobe').onclick=()=>{globe=!globe;$('bglobe').classList.toggle('on',globe);map.setProjection({type:globe?'globe':'mercator'});if(globe)map.easeTo({zoom:Math.min(map.getZoom(),3),pitch:0,duration:900})};
+$('bter').onclick=()=>{terr=!terr;$('bter').classList.toggle('on',terr);map.setTerrain(terr?{source:'dem',exaggeration:1.4}:null)};
+$('blang').onclick=()=>{lang=lang==='ar'?'la':lang==='la'?'lo':'ar';$('blang').textContent={ar:'عربي',la:'Latin',lo:'محلي'}[lang];setLang()};
+$('bnorth').onclick=()=>map.easeTo({bearing:0,duration:600});
+// ---------- اللوحة ----------
+let cur=Object.keys(TABS)[0];
+function render(){
+  $('tabs').innerHTML='';
+  Object.keys(TABS).forEach(k=>{const b=document.createElement('button');b.className='tab'+(k===cur?' on':'');b.textContent=k;b.onclick=()=>{cur=k;render()};$('tabs').appendChild(b)});
+  $('chips').innerHTML='';
+  TABS[cur].forEach(it=>{const b=document.createElement('button');b.className='chip';b.textContent=it.n;
+    b.onclick=()=>{ if(it.q) search(it.q,15.5); else fly(it.c,it.z); $('sheet').classList.add('closed')};
+    $('chips').appendChild(b)});
+}
+render();
+$('grab').onclick=()=>$('sheet').classList.toggle('closed');
+</script>
+</body>
+</html>
